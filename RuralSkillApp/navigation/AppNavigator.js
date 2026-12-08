@@ -11,6 +11,7 @@ import RegisterScreen from '../screens/RegisterScreen';
 import OrganizerDashboard from '../screens/OrganizerDashboard';
 import WorkshopListScreen from '../screens/WorkshopListScreen';
 import WorkshopDetailsScreen from '../screens/WorkshopDetailsScreen';
+import MyRegistrationsScreen from '../screens/MyRegistrationsScreen';
 import CreateWorkshopScreen from '../screens/CreateWorkshopScreen';
 import EditWorkshopScreen from '../screens/EditWorkshopScreen';
 import RegisteredUsersScreen from '../screens/RegisteredUsersScreen';
@@ -29,6 +30,7 @@ const ParticipantStack = () => (
   <Stack.Navigator screenOptions={{ headerShown: false }}>
     <Stack.Screen name="WorkshopList" component={WorkshopListScreen} />
     <Stack.Screen name="WorkshopDetails" component={WorkshopDetailsScreen} />
+    <Stack.Screen name="MyRegistrations" component={MyRegistrationsScreen} />
     <Stack.Screen name="Notifications" component={NotificationScreen} />
   </Stack.Navigator>
 );

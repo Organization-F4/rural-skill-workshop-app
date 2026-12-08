@@ -1,5 +1,10 @@
 {
-  "dependencies": {
-    "nodemailer": "^9.0.3"
+  "name": "rural-skill-workshop-app",
+  "private": true,
+  "scripts": {
+    "backend": "npm --prefix backend run dev",
+    "seed": "npm --prefix backend run seed",
+    "test": "npm --prefix backend test",
+    "expo": "npm --prefix frontend start"
   }
 }

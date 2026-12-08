@@ -2,12 +2,14 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 
-const protect = async (req, res, next) => {
-  let token;
+const getToken = (req) => {
+  const header = req.headers.authorization;
+  if (header && header.startsWith('Bearer ')) return header.split(' ')[1];
+  return null;
+};
 
-  if (req.headers.authorization?.startsWith('Bearer')) {
-    token = req.headers.authorization.split(' ')[1];
-  }
+const protect = async (req, res, next) => {
+  const token = getToken(req);
 
   if (!token) {
     return res.status(401).json({ success: false, message: 'Not authorized. No token provided.' });
@@ -16,15 +18,30 @@ const protect = async (req, res, next) => {
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     req.user = await User.findById(decoded.id);
-
-    if (!req.user) {
-      return res.status(401).json({ success: false, message: 'User no longer exists.' });
-    }
-
-    next();
   } catch (error) {
     return res.status(401).json({ success: false, message: 'Token is invalid or expired.' });
   }
+
+  if (!req.user) {
+    return res.status(401).json({ success: false, message: 'User no longer exists.' });
+  }
+
+  next();
 };
 
-module.exports = { protect };
+// Sets req.user when a valid token is sent, but never blocks the request.
+// Used by public routes that show extra info to logged-in users.
+const optionalAuth = async (req, res, next) => {
+  const token = getToken(req);
+  if (token) {
+    try {
+      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      req.user = await User.findById(decoded.id);
+    } catch {
+      req.user = null;
+    }
+  }
+  next();
+};
+
+module.exports = { protect, optionalAuth };
