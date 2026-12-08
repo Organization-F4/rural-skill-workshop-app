@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
 import { useAuth } from '../context/AuthContext';
+import { showMessage, errorMessage } from '../utils/ui';
 
 export default function LoginScreen({ navigation }) {
   const { login } = useAuth();
@@ -9,22 +10,22 @@ export default function LoginScreen({ navigation }) {
   const [loading, setLoading] = useState(false);
 
   const handleLogin = async () => {
-    if (!email || !password) {
-      Alert.alert('Error', 'Email aur password daalo');
+    if (!email.trim() || !password) {
+      showMessage('Error', 'Email aur password daalo');
       return;
     }
     setLoading(true);
     try {
       await login(email.trim(), password);
     } catch (error) {
-      Alert.alert('Login Failed', error.response?.data?.message || 'Server se connect nahi ho paya');
-    } finally {
+      showMessage('Login Failed', errorMessage(error, 'Login nahi ho paya'));
       setLoading(false);
     }
   };
 
   return (
     <View style={styles.container}>
+      <Text style={styles.logo}>🌾</Text>
       <Text style={styles.title}>Rural Skill Workshop</Text>
       <Text style={styles.subtitle}>Login to continue</Text>
 
@@ -35,6 +36,7 @@ export default function LoginScreen({ navigation }) {
         onChangeText={setEmail}
         keyboardType="email-address"
         autoCapitalize="none"
+        autoComplete="email"
       />
       <TextInput
         style={styles.input}
@@ -42,6 +44,7 @@ export default function LoginScreen({ navigation }) {
         secureTextEntry
         value={password}
         onChangeText={setPassword}
+        onSubmitEditing={handleLogin}
       />
 
       <TouchableOpacity style={styles.button} onPress={handleLogin} disabled={loading}>
@@ -57,6 +60,7 @@ export default function LoginScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, padding: 20, justifyContent: 'center', backgroundColor: '#fff' },
+  logo: { fontSize: 48, textAlign: 'center', marginBottom: 8 },
   title: { fontSize: 24, fontWeight: 'bold', textAlign: 'center', color: '#2E7D32' },
   subtitle: { fontSize: 16, textAlign: 'center', marginBottom: 30, color: '#555' },
   input: { borderWidth: 1, borderColor: '#ddd', padding: 12, borderRadius: 8, marginBottom: 15, fontSize: 16 },

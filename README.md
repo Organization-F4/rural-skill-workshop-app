@@ -48,7 +48,7 @@ rural-skill-workshop-app/
 | Technology | Purpose |
 |---|---|
 | React Native (Expo) | Cross-platform mobile app |
-| Expo Router | Navigation |
+| React Navigation | Native stack navigation |
 | AsyncStorage | Local data persistence |
 | Axios | API communication |
 
@@ -72,20 +72,36 @@ backend/
 ├── controllers/      # Route logic (auth, workshop, users)
 ├── models/           # MongoDB schemas
 ├── routes/           # API endpoints
-├── middleware/        # JWT auth middleware
-├── utils/            # Email & SMS helpers
+├── middleware/       # JWT auth + role check
+├── utils/            # Email, SMS, push notification helpers
+├── tests/            # End-to-end API tests (npm test)
+├── seed.js           # Demo data (npm run seed)
 └── server.js         # Entry point
 ```
 
 **API Endpoints:**
-- `POST /api/auth/login` — User login
-- `POST /api/auth/register` — User registration
-- `GET /api/workshops` — Get all workshops
-- `POST /api/workshops` — Create workshop (Organizer only)
-- `PUT /api/workshops/:id` — Edit workshop
-- `DELETE /api/workshops/:id` — Delete workshop
-- `POST /api/workshops/:id/register` — Register for workshop
-- `GET /api/workshops/:id/registered-users` — Get registered users
+
+| Method | Endpoint | Access |
+|---|---|---|
+| POST | `/api/auth/register` | Public |
+| POST | `/api/auth/login` | Public |
+| GET | `/api/auth/me` | Logged in |
+| GET | `/api/workshops?search=&skillType=&upcoming=true` | Public (includes `registeredCount`, `seatsLeft`) |
+| GET | `/api/workshops/:id` | Public (logged-in users also get `myRegistration`) |
+| POST | `/api/workshops` | Organizer |
+| GET | `/api/workshops/my` | Organizer (own workshops) |
+| PUT | `/api/workshops/:id` | Organizer who owns it (registered users get notified) |
+| DELETE | `/api/workshops/:id` | Organizer who owns it (registered users get notified) |
+| POST | `/api/workshops/:id/register` | Participant (checks seats + date) |
+| GET | `/api/workshops/my-registrations` | Participant |
+| DELETE | `/api/workshops/registrations/:regId` | The participant, or the workshop's organizer |
+| GET | `/api/workshops/:id/registrations` | Organizer who owns it |
+| PATCH | `/api/workshops/registrations/:regId/attendance` | Organizer who owns it |
+| GET | `/api/workshops/:id/attendance-summary` | Organizer who owns it |
+| GET | `/api/notifications` | Logged in |
+| PATCH | `/api/notifications/:id/read` | Owner |
+| PATCH | `/api/notifications/read-all` | Logged in |
+| POST / DELETE | `/api/notifications/token` | Logged in (save / remove Expo push token) |
 
 ---
 
@@ -99,13 +115,20 @@ frontend/
 │   ├── RegisterScreen.js
 │   ├── WorkshopListScreen.js
 │   ├── WorkshopDetailsScreen.js
+│   ├── MyRegistrationsScreen.js
 │   ├── CreateWorkshopScreen.js
 │   ├── EditWorkshopScreen.js
 │   ├── OrganizerDashboard.js
 │   ├── RegisteredUsersScreen.js
 │   └── NotificationScreen.js
+├── components/
+│   ├── AppHeader.js          # Back, notifications, logout
+│   └── WorkshopForm.js       # Shared create/edit form
 ├── context/
 │   └── AuthContext.js        # Auth state management
+├── utils/
+│   ├── registerPush.js       # Expo push token + local notifications
+│   └── ui.js                 # Cross-platform alerts, date helpers
 ├── navigation/
 │   └── AppNavigator.js       # App routing
 └── config.js                 # API URL config
@@ -125,13 +148,18 @@ RuralSkillApp/
 │   ├── RegisterScreen.js
 │   ├── WorkshopListScreen.js
 │   ├── WorkshopDetailsScreen.js
+│   ├── MyRegistrationsScreen.js
 │   ├── CreateWorkshopScreen.js
 │   ├── EditWorkshopScreen.js
 │   ├── OrganizerDashboard.js
 │   ├── RegisteredUsersScreen.js
 │   └── NotificationScreen.js
 ├── components/
-│   └── AppHeader.js
+│   ├── AppHeader.js
+│   └── WorkshopForm.js
+├── utils/
+│   ├── registerPush.js   # No-op (no expo-notifications in CLI app)
+│   └── ui.js
 ├── context/
 │   └── AuthContext.js
 ├── navigation/
@@ -169,16 +197,24 @@ cd backend
 npm install
 ```
 
-Create `.env` file:
+Copy `.env.example` to `.env` and fill it in (only `MONGO_URI` and `JWT_SECRET` are required):
 ```env
 PORT=5000
 MONGO_URI=your_mongodb_connection_string
 JWT_SECRET=your_jwt_secret
 ```
+Optional keys: `ORGANIZER_CODE` (organizer signup needs this code), `EMAIL_USER`/`EMAIL_PASS` (real email),
+`TWILIO_ACCOUNT_SID`/`TWILIO_AUTH_TOKEN`/`TWILIO_FROM` (real SMS). Without them email/SMS are printed in the console.
 
-Start the server:
+Load demo data (wipes the database in `MONGO_URI`!) and start the server:
 ```bash
-npm start
+npm run seed   # organizer@demo.com / participant@demo.com, password demo123
+npm run dev
+```
+
+Run the API tests (needs a local MongoDB; uses and wipes the `rural-skill-test` database):
+```bash
+npm test
 ```
 
 ---
@@ -191,6 +227,12 @@ npm install
 npx expo start
 ```
 
+Set your computer's IP in `frontend/config.js`, or pass it without editing:
+```bash
+EXPO_PUBLIC_API_URL=http://192.168.x.x:5000/api npx expo start
+```
+Press `w` to open it in the browser. Remote push needs an EAS project id (`npx eas init`); without it the app uses in-app + local notifications.
+
 ---
 
 ### 4. Frontend Setup (React Native CLI)
@@ -200,10 +242,11 @@ cd RuralSkillApp
 npm install
 ```
 
-Update `config.js` with your backend URL:
+`config.js` points to the deployed Render backend. For a local backend change it to:
 ```js
 export const API_URL = 'http://YOUR_IP:5000/api';
 ```
+Tests: `npm test`.
 
 Run on Android:
 ```bash
@@ -217,6 +260,22 @@ npx react-native run-ios
 ```
 
 ---
+
+
+### Install on an Android phone (APK)
+
+The APK is built in Expo's cloud (EAS Build), so Android Studio is not needed. It talks to the backend on Render.
+
+```bash
+cd frontend
+npm install
+npx eas-cli@latest login            # free Expo account
+npx eas-cli@latest init             # once: links the project, adds projectId to app.json
+npx eas-cli@latest build -p android --profile preview
+```
+
+When the build finishes (about 10-20 minutes), open the link or QR code it prints on the phone, download the `.apk` and install it (allow "Install unknown apps" for the browser when Android asks).
+
 
 ## 👥 Team & Branches
 

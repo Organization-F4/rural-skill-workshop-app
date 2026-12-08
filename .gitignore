@@ -22,3 +22,8 @@ Thumbs.db
 # VS Code
 .vscode/
 *.log
+
+# Editor swap files
+*.swp
+*.swo
+Claude outputs/
