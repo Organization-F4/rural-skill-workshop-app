@@ -3,15 +3,29 @@
 // PRJ-A65E-0007 + 0054: Registration button
 // PRJ-A65E-0055: Handle registration action
 import React, { useState, useCallback } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Linking } from 'react-native';
+import { View, Linking } from 'react-native';
 import axios from 'axios';
-import { useFocusEffect } from '@react-navigation/native';
-import AppHeader from '../components/AppHeader';
+import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useTheme, skillStyle } from '../theme/ThemeContext';
+import { usePrefs } from '../utils/prefs';
+import { useData } from '../context/DataContext';
+import { Screen, Glass, T, IconButton, Pill, Button, FadeUp, Loading, EmptyState } from '../components/kit';
+import SkillArt from '../components/SkillArt';
+import ProgressRing from '../components/ProgressRing';
+import RollingNumber from '../components/RollingNumber';
+import ActionRow from '../components/ActionRow';
+import { SaveButton } from '../components/WorkshopCard';
 import { API_URL } from '../config';
-import { showLocalNotification } from '../utils/registerPush';
+import { showLocalNotification, scheduleReminder, cancelReminder } from '../utils/registerPush';
 import { showMessage, confirmAction, errorMessage, formatDate, isPast } from '../utils/ui';
+import { whenLabel } from '../utils/stats';
 
 export default function WorkshopDetailsScreen({ route }) {
+  const navigation = useNavigation();
+  const { colors } = useTheme();
+  const { prefs, toggleSaved } = usePrefs();
+  const { refresh } = useData();
   const workshopId = route.params?.workshopId || route.params?.workshop?._id;
   const [workshop, setWorkshop] = useState(route.params?.workshop || null);
   const [myRegistration, setMyRegistration] = useState(null);
@@ -40,18 +54,18 @@ export default function WorkshopDetailsScreen({ route }) {
       .catch(() => showMessage('Error', 'Map nahi khul paya'));
   };
 
-  // PRJ-A65E-0055: Handle registration
   const handleRegister = async () => {
     setBusy(true);
     try {
       await axios.post(`${API_URL}/workshops/${workshop._id}/register`);
-      // PRJ-A65E-0015 + 0016: show a notification right away
       await showLocalNotification('Registration Confirmed! 🎉', `Aap "${workshop.title}" ke liye register ho gaye hain.`);
+      if (prefs.reminders) scheduleReminder(workshop);
       showMessage('Success', 'Aap register ho gaye! 🎉');
     } catch (err) {
       showMessage('Info', errorMessage(err, 'Registration nahi hua'));
     } finally {
       await loadWorkshop();
+      refresh();
       setBusy(false);
     }
   };
@@ -62,114 +76,113 @@ export default function WorkshopDetailsScreen({ route }) {
     setBusy(true);
     try {
       await axios.delete(`${API_URL}/workshops/registrations/${myRegistration._id}`);
+      cancelReminder(workshop._id);
       showMessage('Done', 'Registration cancel ho gayi.');
     } catch (err) {
       showMessage('Error', errorMessage(err, 'Cancel nahi hua'));
     } finally {
       await loadWorkshop();
+      refresh();
       setBusy(false);
     }
   };
 
   if (!workshop) {
     return (
-      <View style={styles.container}>
-        <AppHeader title="Workshop Details" />
-        <View style={styles.center}>
-          {loading ? <ActivityIndicator size="large" color="#2E7D32" /> : <Text style={styles.gone}>Yeh workshop ab available nahi hai.</Text>}
+      <Screen tabBarSpace={false}>
+        <View style={{ flexDirection: 'row' }}>
+          <IconButton icon="chevron-back" onPress={() => navigation.goBack()} accessibilityLabel="Back" />
         </View>
-      </View>
+        {loading ? <Loading /> : <View style={{ marginTop: 20 }}><EmptyState icon="alert-circle-outline" title="Yeh workshop ab available nahi hai" /></View>}
+      </Screen>
     );
   }
 
+  const s = skillStyle(workshop.skillType);
   const past = isPast(workshop.date);
   const full = workshop.seatsLeft !== undefined && workshop.seatsLeft <= 0;
   const attended = myRegistration?.status === 'attended';
+  const filled = (workshop.registeredCount || 0) / (workshop.maxParticipants || 1);
 
   let action;
   if (myRegistration) {
     action = (
       <>
-        <View style={[styles.statusBox, attended && styles.statusAttended]}>
-          <Text style={styles.statusText}>{attended ? '✓ Aapne attend kiya' : '✓ Aap registered hain'}</Text>
-        </View>
+        <Glass strong style={{ padding: 14, flexDirection: 'row', alignItems: 'center', borderRadius: 20 }}>
+          <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: attended ? colors.sky : colors.leaf, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+            <Ionicons name={attended ? 'ribbon' : 'checkmark'} size={20} color="#fff" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <T weight="semibold" size={15}>{attended ? 'Aapne attend kiya' : 'Aap registered hain'}</T>
+            <T size={12} color={colors.subtext}>{attended ? 'Shabaash! Agla workshop bhi dekho.' : prefs.reminders ? 'Workshop se pehle reminder aayega' : 'Workshop wale din pahunch jaana'}</T>
+          </View>
+        </Glass>
         {!past && !attended && (
-          <TouchableOpacity style={styles.cancelBtn} onPress={handleCancel} disabled={busy}>
-            {busy ? <ActivityIndicator color="#c62828" /> : <Text style={styles.cancelText}>Registration cancel karo</Text>}
-          </TouchableOpacity>
+          <Button title="Registration cancel karo" variant="danger" onPress={handleCancel} loading={busy} style={{ marginTop: 10 }} />
         )}
       </>
     );
   } else {
-    const disabled = busy || loading || past || full;
     action = (
-      <TouchableOpacity style={[styles.button, disabled && styles.disabledBtn]} onPress={handleRegister} disabled={disabled}>
-        {busy ? (
-          <ActivityIndicator color="#fff" />
-        ) : (
-          <Text style={styles.buttonText}>
-            {past ? 'Workshop ho chuka hai' : full ? 'Seats full hain' : 'Register for Workshop'}
-          </Text>
-        )}
-      </TouchableOpacity>
+      <Button
+        title={past ? 'Workshop ho chuka hai' : full ? 'Seats full hain' : 'Register karo'}
+        icon={past || full ? undefined : 'arrow-forward'}
+        variant="accent"
+        onPress={handleRegister}
+        loading={busy}
+        disabled={loading || past || full}
+      />
     );
   }
 
   return (
-    <View style={styles.container}>
-      <AppHeader title="Workshop Details" />
-      <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.title}>{workshop.title}</Text>
+    <Screen tabBarSpace={false}>
+      <FadeUp>
+        <SkillArt skill={workshop.skillType} style={{ height: 270 }} iconSize={190} radius={30}>
+          <View style={{ flex: 1, padding: 14, justifyContent: 'space-between' }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <IconButton icon="chevron-back" onPress={() => navigation.goBack()} accessibilityLabel="Back" />
+              <SaveButton saved={prefs.saved.includes(workshop._id)} onToggle={() => toggleSaved(workshop._id)} />
+            </View>
+            <View style={{ padding: 6 }}>
+              <Pill light icon={s.icon} label={s.label} />
+              <T weight="bold" size={28} color="#fff" style={{ marginTop: 8 }}>{workshop.title}</T>
+              <View style={{ flexDirection: 'row', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
+                <Pill light icon="calendar-outline" label={`${formatDate(workshop.date)} · ${whenLabel(workshop.date)}`} />
+                {workshop.organizer?.name ? <Pill light icon="person-outline" label={workshop.organizer.name} /> : null}
+              </View>
+            </View>
+          </View>
+        </SkillArt>
+      </FadeUp>
 
-        <View style={styles.infoCard}>
-          <Text style={styles.info}>🛠  {workshop.skillType}</Text>
-          <Text style={styles.info}>📍  {workshop.location}</Text>
-          <Text style={styles.info}>📅  {formatDate(workshop.date)}</Text>
-          <Text style={styles.info}>
-            👥  {workshop.registeredCount ?? '-'} / {workshop.maxParticipants} registered
-            {workshop.seatsLeft !== undefined ? `  (${workshop.seatsLeft} ${workshop.seatsLeft === 1 ? 'seat' : 'seats'} left)` : ''}
-          </Text>
-          {workshop.organizer?.name && (
-            <Text style={styles.info}>👤  By: {workshop.organizer.name}</Text>
-          )}
+      <FadeUp delay={100}>
+        <Glass style={{ padding: 16, marginTop: 14, flexDirection: 'row', alignItems: 'center' }}>
+          <View style={{ flex: 1 }}>
+            <T size={12} color={colors.subtext}>Seats bachi</T>
+            <RollingNumber value={workshop.seatsLeft ?? 0} size={30} suffix={`of ${workshop.maxParticipants}`} />
+            <T size={12} color={colors.subtext} style={{ marginTop: 2 }}>{workshop.registeredCount ?? 0} log register kar chuke</T>
+          </View>
+          <ProgressRing progress={filled} size={70} stroke={8} icon="people" color={full ? colors.danger : s.color} />
+        </Glass>
+      </FadeUp>
+
+      <FadeUp delay={160}>
+        <View style={{ marginTop: 14 }}>
+          <ActionRow icon="location" iconColor={colors.terracotta} title={workshop.location} subtitle="Map me dekho" onPress={openMap} />
         </View>
+      </FadeUp>
 
-        {/* PRJ-A65E-0006: View on Map */}
-        <TouchableOpacity style={styles.mapBtn} onPress={openMap}>
-          <Text style={styles.mapBtnText}>🗺️  View "{workshop.location}" on Map</Text>
-        </TouchableOpacity>
+      {workshop.description ? (
+        <FadeUp delay={200}>
+          <Glass style={{ padding: 16, marginBottom: 14 }}>
+            <T weight="semibold" size={16} style={{ marginBottom: 6 }}>Is workshop me</T>
+            <T size={14} color={colors.subtext} style={{ lineHeight: 21 }}>{workshop.description}</T>
+          </Glass>
+        </FadeUp>
+      ) : null}
 
-        {workshop.description ? (
-          <>
-            <Text style={styles.sectionTitle}>About</Text>
-            <Text style={styles.description}>{workshop.description}</Text>
-          </>
-        ) : null}
-
-        {action}
-      </ScrollView>
-    </View>
+      <FadeUp delay={240}>{action}</FadeUp>
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f5f5f5' },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
-  gone: { fontSize: 16, color: '#888', textAlign: 'center' },
-  content: { padding: 16 },
-  title: { fontSize: 24, fontWeight: 'bold', color: '#2E7D32', marginBottom: 16 },
-  infoCard: { backgroundColor: '#fff', padding: 16, borderRadius: 10, marginBottom: 12 },
-  info: { fontSize: 15, color: '#444', marginBottom: 8, textTransform: 'none' },
-  mapBtn: { backgroundColor: '#E8F5E9', padding: 14, borderRadius: 8, alignItems: 'center', marginBottom: 16, borderWidth: 1, borderColor: '#2E7D32' },
-  mapBtnText: { color: '#2E7D32', fontWeight: '600', fontSize: 14 },
-  sectionTitle: { fontSize: 16, fontWeight: 'bold', color: '#333', marginBottom: 8 },
-  description: { fontSize: 14, color: '#666', lineHeight: 22, marginBottom: 20 },
-  button: { backgroundColor: '#2E7D32', padding: 16, borderRadius: 8, alignItems: 'center', marginTop: 10 },
-  disabledBtn: { backgroundColor: '#9E9E9E' },
-  buttonText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
-  statusBox: { backgroundColor: '#E8F5E9', padding: 14, borderRadius: 8, alignItems: 'center', marginTop: 10 },
-  statusAttended: { backgroundColor: '#E3F2FD' },
-  statusText: { color: '#2E7D32', fontWeight: 'bold', fontSize: 15 },
-  cancelBtn: { padding: 14, borderRadius: 8, alignItems: 'center', marginTop: 10, borderWidth: 1, borderColor: '#c62828' },
-  cancelText: { color: '#c62828', fontWeight: '600', fontSize: 15 },
-});

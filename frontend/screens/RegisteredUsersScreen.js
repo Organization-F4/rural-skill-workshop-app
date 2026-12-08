@@ -3,13 +3,23 @@
 // PRJ-A65E-0010: Save attendance
 // PRJ-A65E-0034/0035: Attendance summary
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, FlatList, StyleSheet, ActivityIndicator, TouchableOpacity } from 'react-native';
+import { View } from 'react-native';
 import axios from 'axios';
+import { Ionicons } from '@expo/vector-icons';
+import { useNavigation } from '@react-navigation/native';
+import { useTheme } from '../theme/ThemeContext';
+import { useData } from '../context/DataContext';
+import { Screen, Glass, T, FadeUp, Loading, EmptyState, Avatar, PressScale, Spinner, IconButton } from '../components/kit';
 import AppHeader from '../components/AppHeader';
+import RollingNumber from '../components/RollingNumber';
+import ProgressRing from '../components/ProgressRing';
 import { API_URL } from '../config';
 import { showMessage, errorMessage, formatDate } from '../utils/ui';
 
 export default function RegisteredUsersScreen({ route }) {
+  const navigation = useNavigation();
+  const { colors } = useTheme();
+  const { refresh } = useData();
   const workshop = route.params?.workshop;
   const workshopId = workshop?._id;
   const [users, setUsers] = useState([]);
@@ -40,6 +50,7 @@ export default function RegisteredUsersScreen({ route }) {
     try {
       await axios.patch(`${API_URL}/workshops/registrations/${regId}/attendance`, { status: newStatus });
       await fetchData();
+      refresh();
     } catch (err) {
       showMessage('Error', errorMessage(err, 'Update nahi hua'));
     } finally {
@@ -47,88 +58,65 @@ export default function RegisteredUsersScreen({ route }) {
     }
   };
 
-  const header = (
-    <>
-      <Text style={styles.subtitle}>{workshop?.title}</Text>
-      {workshop?.date && <Text style={styles.date}>📅 {formatDate(workshop.date)}  ·  📍 {workshop.location}</Text>}
-      {summary && (
-        <View style={styles.summaryRow}>
-          <View style={styles.summaryCard}>
-            <Text style={styles.summaryNum}>{summary.total}/{summary.maxParticipants}</Text>
-            <Text style={styles.summaryLabel}>Registered</Text>
-          </View>
-          <View style={styles.summaryCard}>
-            <Text style={styles.summaryNum}>{summary.attended}</Text>
-            <Text style={styles.summaryLabel}>Present</Text>
-          </View>
-          <View style={styles.summaryCard}>
-            <Text style={styles.summaryNum}>{summary.notAttended}</Text>
-            <Text style={styles.summaryLabel}>Absent</Text>
-          </View>
-          <View style={styles.summaryCard}>
-            <Text style={styles.summaryNum}>{summary.attendanceRate}%</Text>
-            <Text style={styles.summaryLabel}>Attendance</Text>
-          </View>
-        </View>
-      )}
-    </>
+  const stat = (label, value, suffix, delay) => (
+    <Glass strong style={{ flex: 1, padding: 12, borderRadius: 18 }}>
+      <T size={11} color={colors.subtext}>{label}</T>
+      <RollingNumber value={value} size={22} suffix={suffix} delay={delay} />
+    </Glass>
   );
 
   return (
-    <View style={styles.container}>
-      <AppHeader title="Registered Users" />
-      {loading ? (
-        <View style={styles.center}><ActivityIndicator size="large" color="#2E7D32" /></View>
-      ) : (
-        <FlatList
-          data={users}
-          keyExtractor={(item) => item._id}
-          ListHeaderComponent={header}
-          contentContainerStyle={styles.body}
-          renderItem={({ item }) => (
-            <View style={styles.card}>
-              <Text style={styles.name}>{item.user?.name}</Text>
-              <Text style={styles.email}>{item.user?.email}</Text>
-              <Text style={styles.location}>📍 {item.user?.location}{item.user?.phone ? `   📞 ${item.user.phone}` : ''}</Text>
-              <TouchableOpacity
-                style={[styles.toggleBtn, item.status === 'attended' ? styles.presentBtn : styles.absentBtn]}
-                onPress={() => toggleAttendance(item._id, item.status)}
-                disabled={updatingId === item._id}
-              >
-                {updatingId === item._id ? (
-                  <ActivityIndicator color="#fff" />
-                ) : (
-                  <Text style={styles.toggleText}>
-                    {item.status === 'attended' ? '✓ Present (tap to undo)' : 'Mark Present'}
-                  </Text>
-                )}
-              </TouchableOpacity>
+    <Screen tabBarSpace={false}>
+      <AppHeader title="Attendance" right={<IconButton icon="create-outline" onPress={() => navigation.navigate('EditWorkshop', { workshop })} accessibilityLabel="Edit workshop" />} />
+
+      <FadeUp>
+        <Glass style={{ padding: 16 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <View style={{ flex: 1 }}>
+              <T weight="bold" size={20}>{workshop?.title}</T>
+              {workshop?.date ? <T size={12} color={colors.subtext} style={{ marginTop: 3 }}>{formatDate(workshop.date)} · {workshop.location}</T> : null}
             </View>
-          )}
-          ListEmptyComponent={<Text style={styles.empty}>Koi registration nahi hai</Text>}
-        />
+            <ProgressRing progress={(summary?.attendanceRate || 0) / 100} size={64} stroke={7} icon="checkmark-done" color={colors.leaf} />
+          </View>
+          {summary ? (
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
+              {stat('Kul', summary.total, `/${summary.maxParticipants}`, 0)}
+              {stat('Present', summary.attended, undefined, 80)}
+              {stat('Absent', summary.notAttended, undefined, 160)}
+              {stat('Rate', summary.attendanceRate, '%', 240)}
+            </View>
+          ) : null}
+        </Glass>
+      </FadeUp>
+
+      <T weight="semibold" size={16} style={{ marginTop: 20, marginBottom: 12 }}>Participants · tap karke present lagao</T>
+
+      {loading ? (
+        <Loading />
+      ) : users.length === 0 ? (
+        <EmptyState icon="people-outline" title="Koi registration nahi hai" text="Jaise hi log register karenge, yahan dikhenge." />
+      ) : (
+        users.map((item, i) => {
+          const present = item.status === 'attended';
+          return (
+            <FadeUp key={item._id} delay={Math.min(i, 10) * 40}>
+              <PressScale onPress={() => toggleAttendance(item._id, item.status)} disabled={updatingId === item._id} scaleTo={0.98} accessibilityLabel={`${item.user?.name}, ${present ? 'present' : 'absent'}`}>
+                <Glass strong style={{ padding: 12, marginBottom: 10, flexDirection: 'row', alignItems: 'center', borderRadius: 20 }}>
+                  <Avatar name={item.user?.name} size={44} />
+                  <View style={{ flex: 1, marginLeft: 12 }}>
+                    <T weight="semibold" size={15}>{item.user?.name}</T>
+                    <T size={12} color={colors.subtext} numberOfLines={1}>{item.user?.location}{item.user?.phone ? ` · ${item.user.phone}` : ''}</T>
+                    <T size={11} color={colors.faint} numberOfLines={1}>{item.user?.email}</T>
+                  </View>
+                  <View style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: present ? colors.leaf : colors.track }}>
+                    {updatingId === item._id ? <Spinner color={present ? '#fff' : colors.text} /> : <Ionicons name={present ? 'checkmark' : 'ellipse-outline'} size={22} color={present ? '#fff' : colors.subtext} />}
+                  </View>
+                </Glass>
+              </PressScale>
+            </FadeUp>
+          );
+        })
       )}
-    </View>
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff' },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  body: { padding: 20 },
-  subtitle: { fontSize: 18, fontWeight: 'bold', color: '#2E7D32' },
-  date: { fontSize: 13, color: '#666', marginTop: 4 },
-  summaryRow: { flexDirection: 'row', gap: 8, marginVertical: 16 },
-  summaryCard: { flex: 1, backgroundColor: '#E8F5E9', padding: 10, borderRadius: 8, alignItems: 'center' },
-  summaryNum: { fontSize: 18, fontWeight: 'bold', color: '#2E7D32' },
-  summaryLabel: { fontSize: 11, color: '#555', marginTop: 2 },
-  card: { backgroundColor: '#f5f5f5', padding: 15, borderRadius: 10, marginBottom: 12, borderLeftWidth: 4, borderLeftColor: '#2E7D32' },
-  name: { fontSize: 16, fontWeight: 'bold', color: '#333' },
-  email: { fontSize: 14, color: '#666', marginTop: 2 },
-  location: { fontSize: 13, color: '#888', marginTop: 2 },
-  toggleBtn: { marginTop: 10, paddingVertical: 8, borderRadius: 8, alignItems: 'center', minHeight: 36, justifyContent: 'center' },
-  presentBtn: { backgroundColor: '#2E7D32' },
-  absentBtn: { backgroundColor: '#FF9800' },
-  toggleText: { color: '#fff', fontWeight: 'bold', fontSize: 14 },
-  empty: { textAlign: 'center', color: '#999', marginTop: 40 }
-});

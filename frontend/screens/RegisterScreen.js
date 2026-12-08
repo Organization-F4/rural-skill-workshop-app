@@ -1,20 +1,20 @@
 import React, { useState } from 'react';
-import {
-  View, Text, TextInput, TouchableOpacity,
-  StyleSheet, ActivityIndicator, ScrollView
-} from 'react-native';
+import { View } from 'react-native';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../theme/ThemeContext';
+import { Screen, Glass, T, Field, Button, FadeUp, PressScale, Segmented, TopBar } from '../components/kit';
 import { showMessage, errorMessage } from '../utils/ui';
 
 const FIELDS = [
-  { key: 'name', placeholder: 'Name' },
-  { key: 'email', placeholder: 'Email', keyboardType: 'email-address', autoCapitalize: 'none' },
-  { key: 'location', placeholder: 'Location (gaon / shehar)' },
-  { key: 'phone', placeholder: 'Mobile number (optional, SMS ke liye)', keyboardType: 'phone-pad', autoCapitalize: 'none' },
+  { key: 'name', placeholder: 'Naam', icon: 'person-outline' },
+  { key: 'email', placeholder: 'Email', icon: 'mail-outline', keyboardType: 'email-address', autoCapitalize: 'none' },
+  { key: 'location', placeholder: 'Gaon / shehar', icon: 'location-outline' },
+  { key: 'phone', placeholder: 'Mobile (optional, SMS ke liye)', icon: 'call-outline', keyboardType: 'phone-pad', autoCapitalize: 'none' },
 ];
 
 export default function RegisterScreen({ navigation }) {
   const { register } = useAuth();
+  const { colors } = useTheme();
   const [form, setForm] = useState({
     name: '', email: '', password: '', role: 'participant', location: '', phone: '', organizerCode: '',
   });
@@ -37,87 +37,57 @@ export default function RegisterScreen({ navigation }) {
     setLoading(true);
     try {
       await register({ ...form, email: email.trim(), phone: phone.trim() || undefined });
-      // Navigation automatically handled by AppNavigator (PRJ-A65E-0003)
+      // AppNavigator switches to the app automatically
     } catch (err) {
       showMessage('Registration Failed', errorMessage(err, 'Kuch galat hua.'));
       setLoading(false);
     }
   };
 
+  const set = (key) => (val) => setForm((f) => ({ ...f, [key]: val }));
+
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      <Text style={styles.title}>🌾 Register</Text>
+    <Screen tabBarSpace={false}>
+      <TopBar title="Naya account" onBack={() => navigation.goBack()} />
+      <FadeUp>
+        <T size={26} style={{ lineHeight: 34 }}>Chaliye <T size={26} weight="bold">shuru karte hain</T></T>
+        <T size={13} color={colors.subtext} style={{ marginTop: 4 }}>Do minute me account banao</T>
+      </FadeUp>
 
-      {FIELDS.map((f) => (
-        <TextInput
-          key={f.key}
-          style={styles.input}
-          placeholder={f.placeholder}
-          value={form[f.key]}
-          onChangeText={(val) => setForm({ ...form, [f.key]: val })}
-          autoCapitalize={f.autoCapitalize || 'words'}
-          keyboardType={f.keyboardType || 'default'}
-        />
-      ))}
+      <FadeUp delay={100}>
+        <Glass style={{ padding: 16, marginTop: 20, gap: 12 }}>
+          <T weight="semibold" size={14}>Aap kaun hain?</T>
+          <Segmented
+            value={form.role}
+            onChange={set('role')}
+            options={[{ value: 'participant', label: 'Seekhna hai' }, { value: 'organizer', label: 'Sikhana hai' }]}
+          />
+          {FIELDS.map((f) => (
+            <Field
+              key={f.key}
+              icon={f.icon}
+              placeholder={f.placeholder}
+              value={form[f.key]}
+              onChangeText={set(f.key)}
+              autoCapitalize={f.autoCapitalize || 'words'}
+              keyboardType={f.keyboardType || 'default'}
+            />
+          ))}
+          <Field icon="lock-closed-outline" placeholder="Password (kam se kam 6)" secureTextEntry value={form.password} onChangeText={set('password')} />
+          {form.role === 'organizer' ? (
+            <FadeUp>
+              <Field icon="key-outline" placeholder="Organizer code (agar admin ne diya hai)" value={form.organizerCode} onChangeText={set('organizerCode')} autoCapitalize="none" />
+            </FadeUp>
+          ) : null}
+          <Button title="Account banao" icon="checkmark" onPress={handleRegister} loading={loading} />
+        </Glass>
+      </FadeUp>
 
-      <TextInput
-        style={styles.input}
-        placeholder="Password (min 6)"
-        secureTextEntry
-        value={form.password}
-        onChangeText={(val) => setForm({ ...form, password: val })}
-      />
-
-      <Text style={styles.label}>Aap kaun hain?</Text>
-      <View style={styles.roleRow}>
-        {['participant', 'organizer'].map((r) => (
-          <TouchableOpacity
-            key={r}
-            style={[styles.roleBtn, form.role === r && styles.roleBtnActive]}
-            onPress={() => setForm({ ...form, role: r })}
-          >
-            <Text style={[styles.roleText, form.role === r && styles.roleTextActive]}>
-              {r === 'participant' ? 'Participant (seekhna hai)' : 'Organizer (sikhana hai)'}
-            </Text>
-          </TouchableOpacity>
-        ))}
+      <View style={{ alignItems: 'center', marginTop: 18 }}>
+        <PressScale onPress={() => navigation.navigate('Login')} accessibilityLabel="Login">
+          <T size={14} color={colors.subtext}>Account hai? <T size={14} weight="semibold">Login karo</T></T>
+        </PressScale>
       </View>
-
-      {form.role === 'organizer' && (
-        <TextInput
-          style={styles.input}
-          placeholder="Organizer code (agar admin ne diya hai)"
-          value={form.organizerCode}
-          onChangeText={(val) => setForm({ ...form, organizerCode: val })}
-          autoCapitalize="none"
-        />
-      )}
-
-      <TouchableOpacity style={styles.button} onPress={handleRegister} disabled={loading}>
-        {loading
-          ? <ActivityIndicator color="#fff" />
-          : <Text style={styles.buttonText}>Register</Text>
-        }
-      </TouchableOpacity>
-
-      <TouchableOpacity onPress={() => navigation.navigate('Login')}>
-        <Text style={styles.link}>Already have an account? Login</Text>
-      </TouchableOpacity>
-    </ScrollView>
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flexGrow: 1, padding: 20, justifyContent: 'center', backgroundColor: '#fff' },
-  title: { fontSize: 24, fontWeight: 'bold', textAlign: 'center', color: '#2E7D32', marginBottom: 24 },
-  input: { borderWidth: 1, borderColor: '#ddd', padding: 12, borderRadius: 8, marginBottom: 15, fontSize: 16 },
-  label: { fontSize: 14, fontWeight: '600', color: '#555', marginBottom: 8 },
-  roleRow: { flexDirection: 'row', gap: 10, marginBottom: 16 },
-  roleBtn: { flex: 1, padding: 12, borderRadius: 8, borderWidth: 1, borderColor: '#2E7D32', alignItems: 'center' },
-  roleBtnActive: { backgroundColor: '#2E7D32' },
-  roleText: { color: '#2E7D32', fontWeight: '600', fontSize: 13, textAlign: 'center' },
-  roleTextActive: { color: '#fff' },
-  button: { backgroundColor: '#2E7D32', padding: 15, borderRadius: 8, alignItems: 'center', minHeight: 50, justifyContent: 'center' },
-  buttonText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
-  link: { textAlign: 'center', marginTop: 15, color: '#2E7D32' }
-});

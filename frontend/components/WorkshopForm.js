@@ -1,9 +1,17 @@
-// Shared form for Create + Edit workshop
+// Shared form for Create + Edit workshop: live preview banner, skill chips,
+// quick date picker (next 30 days) and number stepper for seats.
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView } from 'react-native';
-import { SKILLS, validateDateInput } from '../utils/ui';
+import { ScrollView, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useTheme, SKILL_STYLE } from '../theme/ThemeContext';
+import { Glass, T, Field, Button, Chip, PressScale, FadeUp } from './kit';
+import SkillArt from './SkillArt';
+import { SKILLS, validateDateInput, toInputDate } from '../utils/ui';
 
-export default function WorkshopForm({ initial, submitLabel, buttonColor = '#2E7D32', onSubmit }) {
+const DAY = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+
+export default function WorkshopForm({ initial, submitLabel, onSubmit, submitIcon = 'checkmark' }) {
+  const { colors } = useTheme();
   const [form, setForm] = useState({
     title: '', skillType: 'tailoring', location: '', date: '', maxParticipants: '30', description: '',
     ...initial,
@@ -42,60 +50,88 @@ export default function WorkshopForm({ initial, submitLabel, buttonColor = '#2E7
     }
   };
 
-  const field = (key, label, props = {}) => (
-    <>
-      <Text style={styles.label}>{label}</Text>
-      <TextInput
-        style={[styles.input, errors[key] && styles.inputError, props.multiline && styles.textarea]}
-        value={String(form[key])}
-        onChangeText={set(key)}
-        {...props}
-      />
-      {errors[key] ? <Text style={styles.error}>{errors[key]}</Text> : null}
-    </>
-  );
+  const stepSeats = (d) => {
+    const n = Math.min(1000, Math.max(1, (Number(form.maxParticipants) || 0) + d));
+    set('maxParticipants')(String(n));
+  };
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const days = Array.from({ length: 30 }, (_, i) => new Date(today.getTime() + i * 86400000));
+
+  const label = (text) => <T weight="semibold" size={14} style={{ marginTop: 16, marginBottom: 8 }}>{text}</T>;
+  const err = (key) => (errors[key] ? <T size={12} color={colors.danger} style={{ marginTop: 4 }}>{errors[key]}</T> : null);
 
   return (
-    <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
-      {field('title', 'Workshop Title', { placeholder: 'e.g. Tailoring Basics' })}
+    <>
+      {/* live preview */}
+      <FadeUp>
+        <SkillArt skill={form.skillType} style={{ height: 130 }} iconSize={110}>
+          <View style={{ flex: 1, padding: 16, justifyContent: 'flex-end' }}>
+            <T weight="bold" size={20} color="#fff" numberOfLines={2}>{form.title || 'Workshop ka naam'}</T>
+            <T size={12} color="rgba(255,255,255,0.9)" style={{ marginTop: 2 }}>
+              {SKILL_STYLE[form.skillType].label} · {form.location || 'Jagah'} · {form.date || 'Date'}
+            </T>
+          </View>
+        </SkillArt>
+      </FadeUp>
 
-      <Text style={styles.label}>Skill Type</Text>
-      <View style={styles.skillRow}>
-        {SKILLS.map((s) => (
-          <TouchableOpacity
-            key={s}
-            style={[styles.skillChip, form.skillType === s && styles.skillActive]}
-            onPress={() => set('skillType')(s)}
-          >
-            <Text style={[styles.skillText, form.skillType === s && styles.skillTextActive]}>{s}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      <Glass style={{ padding: 16, marginTop: 14 }}>
+        {label('Workshop title')}
+        <Field icon="create-outline" placeholder="jaise: Silai ki shuruaat" value={form.title} onChangeText={set('title')} />
+        {err('title')}
 
-      {field('location', 'Location', { placeholder: 'e.g. Patna' })}
-      {field('date', 'Date (YYYY-MM-DD)', { placeholder: 'e.g. 2026-12-25', autoCapitalize: 'none' })}
-      {field('maxParticipants', 'Max Participants', { placeholder: '30', keyboardType: 'number-pad' })}
-      {field('description', 'Description', { placeholder: 'Workshop ke baare mein...', multiline: true })}
+        {label('Skill')}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 8 }}>
+          {SKILLS.map((s) => (
+            <Chip key={s} label={SKILL_STYLE[s].label} icon={SKILL_STYLE[s].icon} active={form.skillType === s} onPress={() => set('skillType')(s)} />
+          ))}
+        </View>
 
-      <TouchableOpacity style={[styles.button, { backgroundColor: buttonColor }]} onPress={handleSubmit} disabled={loading}>
-        {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>{submitLabel}</Text>}
-      </TouchableOpacity>
-    </ScrollView>
+        {label('Jagah')}
+        <Field icon="location-outline" placeholder="jaise: Panchayat Bhawan, Patna" value={form.location} onChangeText={set('location')} />
+        {err('location')}
+
+        {label('Date')}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16 }} contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}>
+          {days.map((d) => {
+            const v = toInputDate(d);
+            const on = form.date === v;
+            return (
+              <PressScale key={v} onPress={() => set('date')(v)} scaleTo={0.9} accessibilityLabel={d.toDateString()}>
+                <View style={{ width: 52, paddingVertical: 8, borderRadius: 16, alignItems: 'center', backgroundColor: on ? colors.ink : colors.glassStrong, borderWidth: 1, borderColor: colors.border }}>
+                  <T size={11} color={on ? colors.onInk : colors.subtext}>{DAY[d.getDay()]}</T>
+                  <T weight="semibold" size={16} color={on ? colors.onInk : colors.text}>{d.getDate()}</T>
+                  <T size={10} color={on ? colors.onInk : colors.subtext}>{d.toLocaleDateString('en-IN', { month: 'short' })}</T>
+                </View>
+              </PressScale>
+            );
+          })}
+        </ScrollView>
+        <Field icon="calendar-outline" placeholder="ya likho: YYYY-MM-DD" value={form.date} onChangeText={set('date')} autoCapitalize="none" style={{ marginTop: 10 }} />
+        {err('date')}
+
+        {label('Kitni seats')}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <PressScale onPress={() => stepSeats(-5)} scaleTo={0.88} accessibilityLabel="5 kam">
+            <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.glassStrong, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name="remove" size={20} color={colors.text} />
+            </View>
+          </PressScale>
+          <Field placeholder="30" value={String(form.maxParticipants)} onChangeText={set('maxParticipants')} keyboardType="number-pad" style={{ flex: 1 }} />
+          <PressScale onPress={() => stepSeats(5)} scaleTo={0.88} accessibilityLabel="5 zyada">
+            <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name="add" size={20} color={colors.onInk} />
+            </View>
+          </PressScale>
+        </View>
+        {err('maxParticipants')}
+
+        {label('Description')}
+        <Field placeholder="Workshop me kya sikhaya jayega…" value={form.description} onChangeText={set('description')} multiline />
+
+        <Button title={submitLabel} icon={submitIcon} onPress={handleSubmit} loading={loading} style={{ marginTop: 20 }} />
+      </Glass>
+    </>
   );
 }
-
-const styles = StyleSheet.create({
-  form: { padding: 16, paddingBottom: 40 },
-  label: { fontSize: 14, fontWeight: '600', color: '#555', marginBottom: 6, marginTop: 12 },
-  input: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#ddd', padding: 12, borderRadius: 8, fontSize: 15 },
-  inputError: { borderColor: '#c62828' },
-  error: { color: '#c62828', fontSize: 12, marginTop: 4 },
-  textarea: { height: 80, textAlignVertical: 'top' },
-  skillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  skillChip: { borderWidth: 1, borderColor: '#2E7D32', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20 },
-  skillActive: { backgroundColor: '#2E7D32' },
-  skillText: { color: '#2E7D32', fontSize: 13 },
-  skillTextActive: { color: '#fff' },
-  button: { padding: 15, borderRadius: 8, alignItems: 'center', marginTop: 24 },
-  buttonText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
-});

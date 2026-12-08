@@ -8,12 +8,15 @@ import { Platform } from 'react-native';
 import axios from 'axios';
 import { API_URL } from '../config';
 
+// Changed from the Profile screen (Sound switch)
+export const notifySettings = { sound: true };
+
 if (Platform.OS !== 'web') {
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
       shouldShowBanner: true,
       shouldShowList: true,
-      shouldPlaySound: true,
+      shouldPlaySound: notifySettings.sound,
       shouldSetBadge: false,
     }),
   });
@@ -67,10 +70,53 @@ export async function showLocalNotification(title, body) {
   if (Platform.OS === 'web') return;
   try {
     await Notifications.scheduleNotificationAsync({
-      content: { title, body, sound: 'default' },
+      content: { title, body, sound: notifySettings.sound ? 'default' : undefined },
       trigger: null, // null = show immediately
     });
   } catch (error) {
     console.log('Notification show error:', error.message);
+  }
+}
+
+// Reminder for a registered workshop: 9 AM the day before, or 7 AM on the day.
+const reminderId = (workshopId) => `reminder-${workshopId}`;
+
+export async function scheduleReminder(workshop) {
+  if (Platform.OS === 'web') return;
+  try {
+    const day = new Date(workshop.date);
+    const dayBefore = new Date(day.getFullYear(), day.getMonth(), day.getDate() - 1, 9, 0, 0);
+    const sameDay = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 7, 0, 0);
+    const when = dayBefore > new Date() ? dayBefore : sameDay > new Date() ? sameDay : null;
+    if (!when) return;
+    await Notifications.scheduleNotificationAsync({
+      identifier: reminderId(workshop._id),
+      content: {
+        title: when === dayBefore ? 'Kal aapka workshop hai 📅' : 'Aaj aapka workshop hai 📅',
+        body: `${workshop.title} · ${workshop.location}`,
+        sound: notifySettings.sound ? 'default' : undefined,
+      },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when },
+    });
+  } catch (error) {
+    console.log('Reminder error:', error.message);
+  }
+}
+
+export async function cancelReminder(workshopId) {
+  if (Platform.OS === 'web') return;
+  try {
+    await Notifications.cancelScheduledNotificationAsync(reminderId(workshopId));
+  } catch {
+    // nothing scheduled
+  }
+}
+
+export async function cancelAllReminders() {
+  if (Platform.OS === 'web') return;
+  try {
+    await Notifications.cancelAllScheduledNotificationsAsync();
+  } catch {
+    // ignore
   }
 }

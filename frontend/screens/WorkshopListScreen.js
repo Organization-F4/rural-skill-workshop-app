@@ -1,210 +1,122 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import {
-  View, Text, TextInput, FlatList, StyleSheet,
-  ActivityIndicator, TouchableOpacity, ScrollView,
-} from 'react-native';
-import axios from 'axios';
-import { useNavigation, useFocusEffect } from '@react-navigation/native';
-import AppHeader from '../components/AppHeader';
-import { API_URL } from '../config';
-import { SKILLS, formatDate, errorMessage } from '../utils/ui';
+// Participant "Workshops" tab: next-7-days strip, filter chips (All / Saved / skills),
+// search, and workshop cards with a save (bookmark) button.
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { RefreshControl, ScrollView, View } from 'react-native';
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
+import { useData } from '../context/DataContext';
+import { usePrefs } from '../utils/prefs';
+import { useTheme, SKILL_STYLE } from '../theme/ThemeContext';
+import { Screen, T, IconButton, Chip, FadeUp, Field, Loading, EmptyState } from '../components/kit';
+import WeekStrip from '../components/WeekStrip';
+import WorkshopCard, { SaveButton } from '../components/WorkshopCard';
+import { SKILLS } from '../utils/ui';
+import { sameDay } from '../utils/stats';
 
 export default function WorkshopListScreen() {
   const navigation = useNavigation();
-  const [workshops, setWorkshops] = useState([]);
+  const route = useRoute();
+  const { colors } = useTheme();
+  const { workshops, registrations, loading, error, refresh } = useData();
+  const { prefs, toggleSaved } = usePrefs();
+  const [filter, setFilter] = useState('all');
+  const [day, setDay] = useState(null);
   const [search, setSearch] = useState('');
-  const [skill, setSkill] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [showSearch, setShowSearch] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState('');
-  const requestId = useRef(0);
 
-  const fetchWorkshops = useCallback(async ({ silent = false } = {}) => {
-    const id = ++requestId.current; // ignore answers of older, slower requests
-    if (!silent) setLoading(true);
-    try {
-      const params = { upcoming: 'true' };
-      if (search.trim()) params.search = search.trim();
-      if (skill) params.skillType = skill;
-      const res = await axios.get(`${API_URL}/workshops`, { params });
-      if (id === requestId.current) {
-        setWorkshops(res.data.data);
-        setError('');
-      }
-    } catch (err) {
-      if (id === requestId.current) {
-        setWorkshops([]);
-        setError(errorMessage(err, 'Workshops load nahi ho sake.'));
-      }
-    } finally {
-      if (id === requestId.current) {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    }
-  }, [search, skill]);
+  useFocusEffect(useCallback(() => { refresh(); }, [refresh]));
 
-  // Debounced search / filter
+  // Search typed on the Home screen arrives as a route param
   useEffect(() => {
-    const timer = setTimeout(() => fetchWorkshops(), 400);
-    return () => clearTimeout(timer);
-  }, [fetchWorkshops]);
-
-  // Seats change after registering: refresh quietly when coming back to this screen
-  const latestFetch = useRef(fetchWorkshops);
-  latestFetch.current = fetchWorkshops;
-  const firstFocus = useRef(true);
-  useFocusEffect(useCallback(() => {
-    if (firstFocus.current) {
-      firstFocus.current = false; // first load is done by the effect above
-      return;
+    if (route.params?.search !== undefined) {
+      setSearch(route.params.search);
+      setShowSearch(!!route.params.search);
+      navigation.setParams({ search: undefined });
     }
-    latestFetch.current({ silent: true });
-  }, []));
+  }, [route.params?.search, navigation]);
 
-  const renderWorkshop = ({ item }) => {
-    const full = item.seatsLeft <= 0;
-    return (
-      <TouchableOpacity
-        style={styles.card}
-        onPress={() => navigation.navigate('WorkshopDetails', { workshopId: item._id, workshop: item })}
-      >
-        <View style={styles.cardTop}>
-          <Text style={styles.cardTitle}>{item.title}</Text>
-          <Text style={[styles.seats, full && styles.seatsFull]}>
-            {full ? 'Full' : `${item.seatsLeft} ${item.seatsLeft === 1 ? 'seat' : 'seats'}`}
-          </Text>
-        </View>
-        <Text style={styles.cardDetail}>🛠 {item.skillType}</Text>
-        <Text style={styles.cardDetail}>📍 {item.location}</Text>
-        <Text style={styles.cardDetail}>📅 {formatDate(item.date)}</Text>
-        {item.organizer?.name && (
-          <Text style={styles.cardOrganizer}>By: {item.organizer.name}</Text>
-        )}
-        <Text style={styles.tapHint}>Tap for details →</Text>
-      </TouchableOpacity>
-    );
+  const registeredIds = useMemo(() => new Set(registrations.map((r) => r.workshop._id)), [registrations]);
+
+  const list = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    // interests chosen in Profile come first
+    const rank = (w) => (prefs.interests.includes(w.skillType) ? 0 : 1);
+    return workshops
+      .filter((w) => filter === 'all' || (filter === 'saved' ? prefs.saved.includes(w._id) : w.skillType === filter))
+      .filter((w) => !day || sameDay(w.date, day))
+      .filter((w) => !q || [w.title, w.skillType, w.location, w.organizer?.name].some((x) => (x || '').toLowerCase().includes(q)))
+      .sort((a, b) => rank(a) - rank(b) || new Date(a.date) - new Date(b.date));
+  }, [workshops, filter, day, search, prefs.saved, prefs.interests]);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await refresh();
+    setRefreshing(false);
   };
 
-  const renderEmpty = () => {
-    if (loading) return null;
-    const filtered = search.trim() || skill;
-    return (
-      <View style={styles.emptyContainer}>
-        <Text style={styles.emptyEmoji}>{error ? '⚠️' : '🔍'}</Text>
-        <Text style={styles.emptyTitle}>
-          {error ? 'Load nahi hua' : filtered ? 'Koi workshop nahi mila' : 'Abhi koi workshop nahi hai'}
-        </Text>
-        <Text style={styles.emptyText}>
-          {error || (filtered ? 'Search ya filter badal ke try karo.' : 'Jald hi naye workshops add honge.')}
-        </Text>
-        {error ? (
-          <TouchableOpacity style={styles.clearBtn} onPress={() => fetchWorkshops()}>
-            <Text style={styles.clearBtnText}>Dobara try karo</Text>
-          </TouchableOpacity>
-        ) : filtered ? (
-          <TouchableOpacity style={styles.clearBtn} onPress={() => { setSearch(''); setSkill(''); }}>
-            <Text style={styles.clearBtnText}>Filter clear karo</Text>
-          </TouchableOpacity>
-        ) : null}
-      </View>
-    );
-  };
+  const filters = [
+    { key: 'all', label: 'All' },
+    { key: 'saved', label: 'Saved', icon: 'bookmark-outline' },
+    ...SKILLS.map((s) => ({ key: s, label: SKILL_STYLE[s].label, icon: SKILL_STYLE[s].icon })),
+  ];
+
+  const clearAll = () => { setFilter('all'); setDay(null); setSearch(''); };
 
   return (
-    <View style={styles.container}>
-      <AppHeader title="🌾 Workshops" />
+    <Screen refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.text} />}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+        <View style={{ flex: 1 }}>
+          <T weight="bold" size={28}>Workshops</T>
+          <T size={13} color={colors.subtext}>
+            {prefs.interests.length ? 'Aapki pasand ki skills pehle' : 'Aapke aas paas seekhne ke mauke'}
+          </T>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <IconButton icon="time-outline" onPress={() => navigation.navigate('MyRegistrations')} accessibilityLabel="Meri registrations" />
+          <IconButton icon={showSearch ? 'close' : 'search'} active={showSearch} onPress={() => { if (showSearch) setSearch(''); setShowSearch(!showSearch); }} accessibilityLabel="Search" />
+        </View>
+      </View>
 
-      <TouchableOpacity style={styles.myRegBtn} onPress={() => navigation.navigate('MyRegistrations')}>
-        <Text style={styles.myRegText}>📋 Meri Registrations</Text>
-      </TouchableOpacity>
+      {showSearch ? (
+        <FadeUp>
+          <Field icon="search" placeholder="Title, skill, gaon ya organizer…" value={search} onChangeText={setSearch} autoFocus style={{ marginTop: 14 }} />
+        </FadeUp>
+      ) : null}
 
-      <View style={styles.searchWrapper}>
-        <Text style={styles.searchIcon}>🔍</Text>
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Title, skill ya location se search karo..."
-          value={search}
-          onChangeText={setSearch}
-          autoCapitalize="none"
-          returnKeyType="search"
+      <FadeUp delay={60} style={{ marginTop: 16 }}>
+        <WeekStrip dates={workshops.map((w) => w.date)} selected={day} onSelect={setDay} />
+      </FadeUp>
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -18, marginTop: 14 }} contentContainerStyle={{ paddingHorizontal: 18 }}>
+        {filters.map((f) => <Chip key={f.key} label={f.label} icon={f.icon} active={filter === f.key} onPress={() => setFilter(f.key)} />)}
+      </ScrollView>
+
+      <T weight="semibold" size={15} style={{ marginTop: 18, marginBottom: 12 }}>
+        {list.length} {list.length === 1 ? 'workshop' : 'workshops'}{day ? ` · ${day.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}` : ''}
+      </T>
+
+      {loading && !workshops.length ? (
+        <Loading />
+      ) : list.length === 0 ? (
+        <EmptyState
+          icon={error ? 'cloud-offline-outline' : filter === 'saved' ? 'bookmark-outline' : 'search-outline'}
+          title={error ? 'Load nahi hua' : filter === 'saved' ? 'Abhi kuch save nahi kiya' : 'Koi workshop nahi mila'}
+          text={error || (filter === 'saved' ? 'Card pe bookmark dabao, workshop yahan aa jayega.' : 'Filter ya din badal ke dekho.')}
+          action={error ? 'Dobara try karo' : 'Filter hatao'}
+          onAction={error ? refresh : clearAll}
         />
-        {search.length > 0 && (
-          <TouchableOpacity onPress={() => setSearch('')}>
-            <Text style={styles.clearIcon}>✕</Text>
-          </TouchableOpacity>
-        )}
-      </View>
-
-      <View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-          {['', ...SKILLS].map((s) => (
-            <TouchableOpacity
-              key={s || 'all'}
-              style={[styles.chip, skill === s && styles.chipActive]}
-              onPress={() => setSkill(s)}
-            >
-              <Text style={[styles.chipText, skill === s && styles.chipTextActive]}>{s || 'All'}</Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-      </View>
-
-      {loading ? (
-        <ActivityIndicator size="large" color="#2E7D32" style={{ marginTop: 40 }} />
       ) : (
-        <FlatList
-          data={workshops}
-          keyExtractor={(item) => item._id}
-          renderItem={renderWorkshop}
-          ListEmptyComponent={renderEmpty}
-          refreshing={refreshing}
-          onRefresh={() => { setRefreshing(true); fetchWorkshops({ silent: true }); }}
-          contentContainerStyle={workshops.length === 0 ? { flexGrow: 1 } : { padding: 16, paddingTop: 8 }}
-        />
+        list.map((w, i) => (
+          <FadeUp key={w._id} delay={Math.min(i, 8) * 50}>
+            <WorkshopCard
+              workshop={w}
+              meta={registeredIds.has(w._id) ? 'REGISTERED' : w.seatsLeft <= 0 ? 'FULL' : `${w.seatsLeft} SEATS`}
+              onPress={() => navigation.navigate('WorkshopDetails', { workshopId: w._id, workshop: w })}
+              right={<SaveButton saved={prefs.saved.includes(w._id)} onToggle={() => toggleSaved(w._id)} />}
+            />
+          </FadeUp>
+        ))
       )}
-    </View>
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f5f5f5' },
-  myRegBtn: {
-    marginHorizontal: 16, marginTop: 12, padding: 12, borderRadius: 8,
-    backgroundColor: '#E8F5E9', borderWidth: 1, borderColor: '#2E7D32', alignItems: 'center',
-  },
-  myRegText: { color: '#2E7D32', fontWeight: 'bold', fontSize: 14 },
-  searchWrapper: {
-    flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff',
-    marginHorizontal: 16, marginTop: 12, paddingHorizontal: 12, borderRadius: 10,
-    borderWidth: 1, borderColor: '#e0e0e0',
-  },
-  searchIcon: { fontSize: 16, marginRight: 8 },
-  searchInput: { flex: 1, paddingVertical: 12, fontSize: 15 },
-  clearIcon: { fontSize: 16, color: '#999', paddingHorizontal: 6 },
-  chips: { paddingHorizontal: 16, paddingVertical: 10, gap: 8 },
-  chip: { borderWidth: 1, borderColor: '#2E7D32', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, backgroundColor: '#fff' },
-  chipActive: { backgroundColor: '#2E7D32' },
-  chipText: { color: '#2E7D32', fontSize: 13, textTransform: 'capitalize' },
-  chipTextActive: { color: '#fff' },
-  card: {
-    backgroundColor: '#fff', padding: 15, borderRadius: 10, marginBottom: 12,
-    borderLeftWidth: 4, borderLeftColor: '#2E7D32', elevation: 1,
-  },
-  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
-  cardTitle: { fontSize: 16, fontWeight: 'bold', color: '#333', marginBottom: 6, flex: 1 },
-  seats: { fontSize: 12, color: '#2E7D32', backgroundColor: '#E8F5E9', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, overflow: 'hidden' },
-  seatsFull: { color: '#c62828', backgroundColor: '#FFEBEE' },
-  cardDetail: { fontSize: 13, color: '#666', marginTop: 2 },
-  cardOrganizer: { fontSize: 12, color: '#999', marginTop: 6, fontStyle: 'italic' },
-  tapHint: { fontSize: 12, color: '#2E7D32', marginTop: 8, fontWeight: '600' },
-  emptyContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 30 },
-  emptyEmoji: { fontSize: 48, marginBottom: 12 },
-  emptyTitle: { fontSize: 18, fontWeight: 'bold', color: '#555', marginBottom: 8, textAlign: 'center' },
-  emptyText: { fontSize: 14, color: '#888', textAlign: 'center', lineHeight: 20 },
-  clearBtn: {
-    marginTop: 16, backgroundColor: '#2E7D32', paddingHorizontal: 20,
-    paddingVertical: 10, borderRadius: 8,
-  },
-  clearBtnText: { color: '#fff', fontWeight: '600' },
-});
